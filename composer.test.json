@@ -1,0 +1,25 @@
+{
+    "name": "blue-express/shipping-tests",
+    "description": "Dependencias minimas para correr los tests sin un proyecto Magento: COMPOSER=composer.test.json composer install",
+    "require": {
+        "php": ">=7.4"
+    },
+    "require-dev": {
+        "guzzlehttp/guzzle": "^7.4",
+        "phpunit/phpunit": "^9.6",
+        "psr/log": "^1.1||^2.0||^3.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "BlueExpress\\Shipping\\": ""
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "BlueExpress\\Shipping\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "lock": false
+    }
+}

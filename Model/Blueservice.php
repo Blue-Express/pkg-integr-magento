@@ -2,175 +2,128 @@
 
 namespace BlueExpress\Shipping\Model;
 
-use Magento\Checkout\Model\Session as CheckoutSession;
 use BlueExpress\Shipping\Helper\Data as HelperBX;
-use GuzzleHttp\Client as Client;
-use Psr\Log\LoggerInterface as LoggerInterface;
+use BlueExpress\Shipping\Model\Http\OrchestratorClient;
+use BlueExpress\Shipping\Model\Telemetry\ErrorCodes;
+use BlueExpress\Shipping\Model\Telemetry\ErrorReporter;
+use GuzzleHttp\Client;
+use GuzzleHttp\ClientInterface;
+use Psr\Log\LoggerInterface;
 
 class Blueservice
 {
-    
-    /**
-     *
-     * @var string
-     */
+    const INTEGRATOR_ENDPOINT = '/api/integrations/magento/v1';
+    const WEBHOOK_ENDPOINT = '/api/integr/magento-wh/v1';
+    const ORDER_CONNECT_TIMEOUT = 3;
+    const ORDER_TIMEOUT = 10;
+
+    /** @var string */
     protected $_bxapiKey;
 
-    /**
-     *
-     * @var HelperBX
-     */
-    protected $helperBX;
-
-    /**
-     *
-     * @var LoggerInterface
-     */
+    /** @var LoggerInterface */
     protected $logger;
 
-    /**
-     *
-     * @var CheckoutSession
-     */
-    protected $checkoutSession;
-
-    /**
-     *
-     * @var Client
-     */
+    /** @var ClientInterface */
     protected $client;
 
-    /**
-     *
-     * @var string
-     */
-    private $integratorEndpoint;
-
-       /**
-     *
-     * @var string
-     */
-    private $webhookEndpoint;
-
-    /**
-     *
-     * @var string
-     */
+    /** @var string */
     protected $urlBx;
 
-    /**
-     *
-     * @var string
-     */
-    private $geoEndpoint;
+    /** @var OrchestratorClient */
+    private $orchestrator;
 
-    /**
-     *
-     * @var string
-     */
-    private $pricingEndpoint;
+    /** @var ErrorReporter */
+    private $reporter;
 
-
-    /**
-     * Webservice constructor.
-     * @param CheckoutSession $checkoutSession
-     * @param HelperBX $helperBX
-     * @param LoggerInterface $logger
-     */
     public function __construct(
         HelperBX $helperBX,
-        LoggerInterface $logger
+        LoggerInterface $logger,
+        OrchestratorClient $orchestrator,
+        ErrorReporter $reporter,
+        ?ClientInterface $client = null
     ) {
-        $this->client               = new Client();
-        $this->logger               = $logger;
-        $this->_bxapiKey            = $helperBX->getBxapiKey();
-        $this->urlBx                = $helperBX->getUrlBx();
-        $this->geoEndpoint          = "/api/ecommerce/comunas/v1/bxgeo/v2";
-        $this->pricingEndpoint      = "/api/ecommerce/pricing/v1";
-        $this->integratorEndpoint   = "/api/integrations/magento/v1";
-        $this->webhookEndpoint      = "/api/integr/magento-wh/v1";
+        $this->client = $client ?: new Client();
+        $this->logger = $logger;
+        $this->orchestrator = $orchestrator;
+        $this->reporter = $reporter;
+        $this->_bxapiKey = (string)$helperBX->getBxapiKey();
+        $this->urlBx = (string)$helperBX->getUrlBx();
     }
 
     /**
-     * Funcion para el envio de la orden
+     * Envio de la orden (endpoint integrador). Nunca lanza.
+     *
      * @param mixed $datosParams
-     * @return array
+     * @return string Body de la respuesta o '' si falla
      */
     public function getBXOrder($datosParams)
     {
-        $headers = [
-            "Content-Type" => "application/json",
-            "apikey" => "{$this->_bxapiKey}"
-        ];
-        $response = $this->client->post("{$this->urlBx}{$this->integratorEndpoint}", [
-            'headers' => $headers,
-            'body' => json_encode($datosParams)
-        ]);
-        $result = $response->getBody()->getContents();
-
-        return $result;
-    }
-
-    public function getBXNewOrder($datosParams)
-    {
-        $headers = [
-            "Content-Type" => "application/json",
-            "apikey" => "{$this->_bxapiKey}"
-        ];
-        $response = $this->client->post("{$this->urlBx}{$this->webhookEndpoint}", [
-            'headers' => $headers,
-            'body' => json_encode($datosParams)
-        ]);
-        $result = $response->getBody()->getContents();
-
-        return $result;
+        return $this->postOrder(self::INTEGRATOR_ENDPOINT, $datosParams);
     }
 
     /**
-     * Funcion para buscar el costo del despacho
-     * @param array $shippingParams
-     * @return array
+     * Envio de la orden (webhook). Nunca lanza.
+     *
+     * @param mixed $datosParams
+     * @return string Body de la respuesta o '' si falla
+     */
+    public function getBXNewOrder($datosParams)
+    {
+        return $this->postOrder(self::WEBHOOK_ENDPOINT, $datosParams);
+    }
+
+    /**
+     * Cotizacion via orquestador (1 request para los 3 carriers). El backend resuelve geo y titulos.
+     *
+     * @param array $shippingParams {origin,destination,country,domain,serviceTypes,bultos,cartTotal?}
+     * @return array[] Lista de rates; vacia si falla
      */
     public function getBXCosto($shippingParams)
     {
-        $this->logger->info('Information sent to api price', $shippingParams);
-        $headers = [
-            "Content-Type" => "application/json",
-            "Accept" => "application/json",
-            "apikey" => "{$this->_bxapiKey}"
-        ];
-        $response = $this->client->post("{$this->urlBx}{$this->pricingEndpoint}", [
-            'headers' => $headers,
-            'body' => json_encode($shippingParams)
-        ]);
-        $result = $response->getBody()->getContents();
-
-        return $result;
+        $result = $this->orchestrator->pricing((array)$shippingParams);
+        return $result['rates'];
     }
 
     /**
-     * Funcion para setear la comuna
-     * @param string $shippingCity
-     * @return array
+     * Comuna via orquestador (solo para la orden).
+     *
+     * @param array $shippingCity {address,type,shop,regionCode,agencyId}
+     * @return array {districtCode,regionCode,pickup,pickupInfo} o [] si falla
      */
     public function getGeolocation($shippingCity)
     {
-        $this->logger->info('Information sent to api geolocation', $shippingCity);
-
-        $headers = [
-            "Content-Type" => "application/json",
-            "Accept" => "application/json"
-        ];
-        $response = $this->client->post("{$this->urlBx}{$this->geoEndpoint}", [
-            'headers' => $headers,
-            'body' => json_encode($shippingCity)
-        ]);
-        $result = $response->getBody()->getContents();
-        $dadosGeo = json_decode($result, true);
-
-        return $dadosGeo;
+        return $this->orchestrator->geo((array)$shippingCity);
     }
 
+    private function postOrder(string $endpoint, $datosParams): string
+    {
+        $ctx = [
+            'endpoint' => $endpoint,
+            'orderId' => is_array($datosParams) ? ($datosParams['orderId'] ?? null) : null,
+            'incrementId' => is_array($datosParams) ? ($datosParams['incrementId'] ?? null) : null,
+        ];
+        try {
+            $response = $this->client->request('POST', "{$this->urlBx}{$endpoint}", [
+                'headers' => [
+                    'Content-Type' => 'application/json',
+                    'apikey' => $this->_bxapiKey,
+                ],
+                'body' => json_encode($datosParams),
+                'http_errors' => false,
+                'connect_timeout' => self::ORDER_CONNECT_TIMEOUT,
+                'timeout' => self::ORDER_TIMEOUT,
+            ]);
+            $status = (int)$response->getStatusCode();
+            if ($status < 200 || $status >= 300) {
+                $this->reporter->report(ErrorCodes::ORDER_WEBHOOK_FAILED, $ctx + ['httpStatus' => $status]);
+                return '';
+            }
+            return (string)$response->getBody();
+        } catch (\Throwable $e) {
+            $this->reporter->report(ErrorCodes::ORDER_WEBHOOK_FAILED, $ctx, $e);
+            return '';
+        }
+    }
     public function eliminarAcentos($cadena)
     {
 

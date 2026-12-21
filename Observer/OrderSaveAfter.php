@@ -7,6 +7,8 @@ use Magento\Framework\Event\ObserverInterface;
 use Psr\Log\LoggerInterface;
 use Magento\Sales\Model\Order;
 use BlueExpress\Shipping\Model\Blueservice;
+use BlueExpress\Shipping\Model\Telemetry\ErrorCodes;
+use BlueExpress\Shipping\Model\Telemetry\ErrorReporter;
 use BlueExpress\Shipping\Helper\Data as HelperBX;
 use Magento\Store\Model\StoreManagerInterface;
 use Magento\Framework\App\ObjectManager;
@@ -20,13 +22,16 @@ class OrderSaveAfter implements ObserverInterface
     protected $logger;
     protected $storeManager;
     protected $newOrdersBlue;
+    protected $reporter;
 
     public function __construct(
         StoreManagerInterface $storeManager,
         Blueservice $blueservice,
         HelperBX $helperBX,
-        LoggerInterface $logger
+        LoggerInterface $logger,
+        ErrorReporter $reporter
     ) {
+        $this->reporter = $reporter;
         $this->storeManager = $storeManager;
         $this->_blueservice = $blueservice;
         $this->weightStore = $helperBX->getWeightUnit();
@@ -36,11 +41,16 @@ class OrderSaveAfter implements ObserverInterface
     
     public function execute(Observer $observer)
     {
-      if ($this->newOrdersBlue) {
-          $this->processOrder($observer, true);
-      } else {
-          $this->processOrder($observer, false);
-      }
+        try {
+            $this->processOrder($observer, (bool)$this->newOrdersBlue);
+        } catch (\Throwable $e) {
+            $order = $observer->getEvent()->getOrder();
+            $this->reporter->report(ErrorCodes::PHP_EXCEPTION, [
+                'endpoint' => 'OrderSaveAfter',
+                'orderId' => $order ? $order->getId() : null,
+                'incrementId' => $order ? $order->getIncrementId() : null,
+            ], $e);
+        }
     }
 
     private function processOrder(Observer $observer, bool $isNewOrder){
@@ -118,9 +128,9 @@ class OrderSaveAfter implements ObserverInterface
         }
 
         $regionCodeShipping = $address->getRegionCode();
-        $regionShipping = substr($regionCodeShipping, 3, 2);
+        $regionShipping = substr((string)$regionCodeShipping, 3, 2);
 
-        $street = explode(' - ', $address->getStreet()[0]);
+        $street = explode(' - ', (string)($address->getStreet()[0] ?? ''));
 
         $comuna = [
           "address" => $address->getCity(),
@@ -131,8 +141,9 @@ class OrderSaveAfter implements ObserverInterface
         ];
 
         $geolocation = $this->_blueservice->getGeolocation($comuna);
-        $district = array_key_exists("districtCode", $geolocation) ? $geolocation['districtCode'] : null;
-        $region = array_key_exists("regionCode", $geolocation) ? $geolocation['regionCode'] : null;
+        $geolocation = is_array($geolocation) ? $geolocation : [];
+        $district = $geolocation['districtCode'] ?? null;
+        $region = $geolocation['regionCode'] ?? null;
 
         return [
             "region" => $address->getRegion(),
