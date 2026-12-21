@@ -24,6 +24,14 @@ class RequestSignerTest extends TestCase
         $this->assertArrayNotHasKey('x-bx-timestamp', $headers);
     }
 
+    public function testPluginVersionComesFromComposerJson(): void
+    {
+        $expected = json_decode((string)file_get_contents(dirname(__DIR__) . '/composer.json'), true)['version'];
+        $signer = new RequestSigner(new FakeMetadata(), ['apiKey' => 'k', 'url' => 'https://o.test']);
+        $this->assertSame($expected, $signer->pluginVersion());
+        $this->assertNotSame('', $signer->pluginVersion());
+    }
+
     public function testPlaceholdersAreNotConfigured(): void
     {
         $this->assertTrue($this->signer()->isConfigured());

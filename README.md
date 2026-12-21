@@ -12,7 +12,7 @@ php bin/magento setup:di:compile
 php bin/magento cache:clean
 ```
 
-## Arquitectura (v1.1.0)
+## Arquitectura (v1.2.0)
 
 El plugin es un proxy delgado del orquestador. Cada carrier (EX/PY/MD, `Model/Carrier/AbstractBlueCarrier`) arma un único `POST /v1/pricing` con `origin` (ciudad y código de región de la tienda), `destination` (ciudad, región y `street` crudo), `country`, `domain`, `serviceTypes` (solo carriers activos) y `bultos`. El backend resuelve geolocalización, PUDO/PAQU, agencia y títulos; el plugin solo aplica `methodTitle`, `carrierTitle` y `total` del rate de su `serviceType`. `Model/RateQuoteCache` memoiza esa llamada en memoria durante el request PHP para que los 3 carriers compartan 1 sola (no hay cache persistente).
 

@@ -10,6 +10,5 @@ class BuildConfig
 {
     const ENV = 'pdn';
     const ORCHESTRATOR_URL = 'PON_AQUI_LA_URL';
-    const PLUGIN_VERSION = '1.1.0';
     const API_KEY = 'PON_AQUI_API_KEY';
 }

@@ -25,8 +25,15 @@ class RequestSigner
             'url' => BuildConfig::ORCHESTRATOR_URL,
             'apiKey' => BuildConfig::API_KEY,
             'env' => BuildConfig::ENV,
-            'version' => BuildConfig::PLUGIN_VERSION,
+            'version' => self::composerVersion(),
         ];
+    }
+
+    /** Fuente unica de la version: composer.json del modulo (viaja dentro del zip). */
+    private static function composerVersion(): string
+    {
+        $data = json_decode((string)@file_get_contents(dirname(__DIR__, 2) . '/composer.json'), true);
+        return is_array($data) ? (string)($data['version'] ?? '') : '';
     }
 
     public function isConfigured(): bool

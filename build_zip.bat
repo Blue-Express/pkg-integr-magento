@@ -51,7 +51,6 @@ echo Generando BuildConfig.php (%ENVNAME%, v%VER%)...
 >> "%CFG%" echo {
 >> "%CFG%" echo     const ENV = '%ENVNAME%';
 >> "%CFG%" echo     const ORCHESTRATOR_URL = '%ORCH_URL%';
->> "%CFG%" echo     const PLUGIN_VERSION = '%VER%';
 >> "%CFG%" echo     const API_KEY = '%API_KEY%';
 >> "%CFG%" echo }
 
@@ -66,8 +65,6 @@ tar -x -O -f "%OUT%" "%ZIPPATH%" > "%CHECK%"
 if errorlevel 1 (echo ERROR: BuildConfig no esta en el zip & del /q "%OUT%" & popd & exit /b 1)
 findstr /c:"const ENV = '%ENVNAME%';" "%CHECK%" >nul
 if errorlevel 1 (echo ERROR: ENV incorrecto en el zip & del /q "%OUT%" & popd & exit /b 1)
-findstr /c:"const PLUGIN_VERSION = '%VER%';" "%CHECK%" >nul
-if errorlevel 1 (echo ERROR: version incorrecta en el zip & del /q "%OUT%" & popd & exit /b 1)
 findstr /c:"const ORCHESTRATOR_URL = '%ORCH_URL%';" "%CHECK%" >nul
 if errorlevel 1 (echo ERROR: URL incorrecta en el zip & del /q "%OUT%" & popd & exit /b 1)
 findstr /c:"const API_KEY = '%API_KEY%';" "%CHECK%" >nul
